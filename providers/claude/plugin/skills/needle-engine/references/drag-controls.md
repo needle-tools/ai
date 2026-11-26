@@ -22,6 +22,7 @@ API reference: https://engine.needle.tools/docs/api/DragControls · https://engi
 - [Collisions and physics](#collisions-and-physics)
 - [XR](#xr)
 - [Events and live state](#events-and-live-state)
+- [Visual feedback](#visual-feedback)
 - [Custom constraints and modes](#custom-constraints-and-modes)
 - [DragTarget (drop slots, grids, stacks, areas)](#dragtarget)
 - [Deprecated fields](#deprecated-fields)
@@ -68,6 +69,7 @@ In code, set these explicitly instead of relying on defaults.
 | `Attached` | moving | Follows the pointer at its grab depth (screen plane / XR hand). |
 | `HitNormal` | moving | Along the initial hit normal. |
 | `SnapToSurfaces` | moving | Places on scene surfaces; filter with `surface.mask` / `surface.objects`. |
+| `SnapToSurfacesFloor` / `SnapToSurfacesWalls` / `SnapToSurfacesCeiling` | moving | `SnapToSurfaces` restricted to faces of that orientation (world up / horizontal normal / world down) within `surface.orientationTolerance` (degrees, default 30, clamped 0–45). Pointing at a wrong face holds the object where it last had a surface, and outlines the object on the refused face. Everything else behaves as `SnapToSurfaces`. |
 | `Slide` | in-place | Along `axis` between `slide.min`/`slide.max`. Drawers, sliders, levers. |
 | `HingeRotate` | in-place | Around `axis` at `customPivot`, `hinge.startAngle` + `hinge.rangeAngle`. Doors, lids, valves. |
 | `Rotate` | in-place | Several axes at once via `rotate.x`/`rotate.y`/`rotate.z`. Joysticks, trackballs, gimbals. |
@@ -79,15 +81,17 @@ In code, set these explicitly instead of relying on defaults.
 
 ## Which settings apply to which mode
 
-Each mode reads only its own settings; the rest are silently ignored. This mirrors what the Unity inspector shows per mode.
+Each mode reads only its own settings; the rest are silently ignored. This mirrors what the Unity inspector shows per mode. The SnapToSurfaces column includes its Floor, Walls and Ceiling variants.
 
 | Setting | Planes | SnapToSurfaces | Attached / HitNormal / DynamicViewAngle | Slide | HingeRotate | Rotate | Scale | ScaleAndRotate |
 |---|---|---|---|---|---|---|---|---|
 | `customTransform`, `returning.mode`, `checkForCollider`, `ignorePhysicsWhileDragging`, `dragStarted/Updated/Ended`, `allowDrag`, `allowDrop` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | `dragTargets`, `snapping.points` | ✓ | ✓ | ✓ | | | | | |
 | `limitArea`, `limitAreaFit` | ✓ | | | | | | | |
-| `surface.mask/objects/normalFilter`, `surface.anchor`, `surface.customAnchor`, `surface.alignToNormal`, `surface.settle`, `surface.preventOverhang` | | ✓ | | | | | | |
+| `surface.mask/objects/normalFilter`, `surface.anchor`, `surface.customAnchor`, `surface.offset`, `surface.alignToNormal`, `surface.settle`, `surface.preventOverhang`, `surface.seeThroughObjects` | | ✓ | | | | | | |
+| `surface.orientationTolerance` | | Floor / Walls / Ceiling only | | | | | | |
 | `snapping.gridResolution`, `snapping.gridSpace`, `engage.planeThreshold` | ✓ | ✓ | ✓ | | | | | |
+| `snapping.angleSnap` | yaw detents (`YawOnly`) | yaw detents (`YawOnly`) | yaw detents (`YawOnly`) | | ✓ | | | ✓ |
 | `dragOffset` | ✓ | ✓ | not `Attached` | | | | | |
 | `rotation`, `allowScaling`, edge/corner grab | ✓ | ✓ | ✓ | | | | | |
 | `grab.mode`, `grab.points` | ✓ | ✓ | ✓ | handles only | handles only | | | |
@@ -98,7 +102,7 @@ Each mode reads only its own settings; the rest are silently ignored. This mirro
 | `axis` | | | | ✓ | ✓ | | | ✓ |
 | `customPivot` | | | | | ✓ | ✓ | ✓ | ✓ |
 | `slide.*` (`min`, `max`, `snapMode`, `snap`, `steps`, `engageThreshold`) | | | | ✓ | | | | |
-| `hinge.startAngle`, `hinge.rangeAngle`, `hinge.normalizedRangeAngle`, `snapping.angleSnap`, `engage.angleThreshold` | | | | | ✓ | | | ✓ |
+| `hinge.startAngle`, `hinge.rangeAngle`, `hinge.normalizedRangeAngle`, `engage.angleThreshold` | | | | | ✓ | | | ✓ |
 | `hinge.steps`, `hinge.snapMode`, `hinge.input` | | | | | ✓ | | | |
 | `engage.mode` | | | | ✓ | ✓ | | | |
 | `rotate.x/y/z` | | | | | | ✓ | | |
@@ -114,6 +118,7 @@ Each mode reads only its own settings; the rest are silently ignored. This mirro
 - `scaling.min` / `scaling.max` in a moving mode → `allowScaling = true` (pinch), `rim.edge = Stretch` or a `rim.corner` scale option.
 - `limitAreaFit` → `limitArea` is set. **`limitArea` must not be a child of the dragged object** — it would move with it and never constrain anything. Use a sibling or a scene object.
 - `surface.customAnchor` → `surface.anchor = SurfaceAnchor.Custom` (falls back to the bounding box while empty).
+- `surface.orientationTolerance` → `dragMode` is `SnapToSurfacesFloor`, `SnapToSurfacesWalls` or `SnapToSurfacesCeiling`. It is checked before `surface.normalFilter`; a face must pass both.
 - `grab.points` / `grab.alignToPointer` → `grab.mode = GrabPoint.Custom` (empty list falls back to the hit point). Each grab point needs a non-zero scale on every axis (lossy scale counts) — its scaled unit cube is the grab area.
 - `engage.mode` → `slide.engageThreshold` / `engage.angleThreshold` > 0.
 - `engage.elastic` / `engage.stiffness` → some engage threshold > 0. They are **one** shared setting for every threshold on the component.
@@ -132,7 +137,8 @@ Each mode reads only its own settings; the rest are silently ignored. This mirro
 - `xrHold` is ignored by all in-place modes (they always hold) and has nothing to settle into with `Attached`.
 - Edge/corner grabs are mouse and pen only unless `rim.inTouch = true` (touch, handheld AR included) or `rim.inXR = true`; by default fingers and XR hands carry by the edge, and pinch to turn and scale.
 - `surface.settle = false` lets a `SnapToSurfaces` object leave the surface edge and be dropped in mid-air.
-- `surface.settle` only keeps the anchor on the surface. `surface.preventOverhang = OverhangCheck.HierarchyBounds` keeps the whole bounding box on it, children included; `OverhangCheck.OwnBounds` keeps only the object's own mesh on it (submeshes of a multi-material mesh count), so children may hang over. Either stops rim turns and resizes, pinch scaling and `Scale` handles at the edge. With `settle` off it applies only while the object is snapped to a surface; off one the object follows the pointer freely. It tests the corners, side midpoints and centre with short rays, so the surface can have any shape, but a lower surface does not count and a hole between the samples can be missed. A `Scale` handle follows the setting of the `SnapToSurfaces` DragControls that moves the same object; without one, only `scaling.min` and `scaling.max` apply.
+- While an object sits in a `DragTarget`, and for the whole drag that picks it up out of one, `rotation` acts as `Locked`, `allowScaling` as `false` and `rim.edge` / `rim.corner` as `None`. Edges and corners then only carry it. Applies only when `dragTargets` ≠ `Disallow`.
+- `surface.settle` only keeps the anchor on the surface. `surface.preventOverhang = OverhangCheck.HierarchyBounds` keeps the whole bounding box on it, children included; `OverhangCheck.OwnBounds` keeps only the object's own mesh on it (submeshes of a multi-material mesh count), so children may hang over. Either stops rim turns and resizes, pinch scaling and `Scale` handles at the edge. With `settle` off it applies only while the object is snapped to a surface; off one the object follows the pointer freely. It tests the corners, side midpoints and centre with short rays, so the surface can have any shape. A height difference up to 3% of the object's diagonal, and never more than 1 cm, counts as the same level (bumpy ground). A higher step is an edge, a lower surface does not count, and a hole between the samples can be missed. Dragged onto another surface where it would hang over, the object is pushed in from the unsupported sides, by at most its own size; if it doesn't fit there, it stays where it was. A `Scale` handle follows the setting of the `SnapToSurfaces` DragControls that moves the same object; without one, only `scaling.min` and `scaling.max` apply.
 
 **Precedence when settings compete for where the object ends up:**
 1. `DragControls.allowDrop` refusal or `DragTarget.beforeDrop` refusal → back to where this drag picked it up.
@@ -189,12 +195,22 @@ handle.dragMode = DragMode.Scale;
 handle.scaling.mask.set(0, 1, 0);       // exponents per axis; 0 = never written
 handle.scaling.min = 0.5; handle.scaling.max = 3;   // multiples of the authored size
 
-// Place props on the floor mesh only
+// Place props on the floor mesh only, never on walls or steep faces
 const prop = propObj.addComponent(DragControls);
-prop.dragMode = DragMode.SnapToSurfaces;
+prop.dragMode = DragMode.SnapToSurfacesFloor;   // faces within surface.orientationTolerance (30°) of world up
 prop.surface.objects = [floorObj];    // descendants count; ANDed with surface.mask (layers)
-prop.surface.normalFilter = n => n.y > 0.8;  // code-only: refuse walls/steep faces
+
+// A rug lying flat on the floor without z-fighting
+const rug = rugObj.addComponent(DragControls);
+rug.dragMode = DragMode.SnapToSurfacesFloor;
+rug.surface.offset = 0.002;           // world units along the normal; negative sinks it in
+
+// Picture on any wall
+const pic = picObj.addComponent(DragControls);
+pic.dragMode = DragMode.SnapToSurfacesWalls;
+pic.surface.alignToNormal = true;     // back of the picture against the wall
 ```
+For rules the Floor/Walls/Ceiling variants can't express, add a code-only `surface.normalFilter = (worldNormal, point, object) => boolean` (e.g. `n => n.y > 0.8`).
 
 ### Several controls on one object
 
@@ -278,7 +294,9 @@ Two-finger twist on touch and the XR wrist also turn it once `rotation` isn't `L
 | `currentAngles` / `normalizedAngles` | `Rotate`: per-axis degrees / `0…1` as a `Vector3`. Live buffer — copy it. |
 | `currentScale` / `normalizedScale` | `ScaleAndRotate`: scale factor / `0…1` between `scaling.min` and `scaling.max`. |
 
-Events fire only on change:
+In `HingeRotate` and `Rotate`, `currentValue`, `normalizedValue` and `currentAngles` also follow the object **between drags**: whatever else turns it (a `HingeJoint`, gravity, a script) is picked up, and full turns are counted, so the next drag starts on the right turn. This tracking is quiet and fires no events. On release, both modes finish the small remaining follow lag, so the object stands exactly at the reported value (at a stop, if it was dragged to one). The exception is a rigidbody throw, which is kept.
+
+Events fire only on change (drags, `setValue`/`setNormalizedValue`, `resetToRest`, returns):
 ```ts
 door.valueChanged.addEventListener(deg => console.log(deg));
 drawer.valueChangedNormalized.addEventListener(t => light.intensity = t * 5);
@@ -296,6 +314,7 @@ A full-turn hinge turns the shorter way; a ranged one stays inside its range.
 ## Snapping and engage thresholds
 
 - **Grid (moving modes):** `snapping.gridResolution` (0 = off), `snapping.gridSpace` = world grid or parent space.
+- **Yaw (moving modes, `rotation = YawOnly`):** `snapping.angleSnap` sets yaw detents in degrees, counted in the parent's frame. They apply to mouse-wheel turns, rim turns and two-finger twists. Two XR controllers turn freely and land on a detent on release; one controller doesn't snap.
 - **Slide:** `slide.snapMode` picks which field is read: `slide.steps` (count of even stops) or `slide.snap` (spacing / end capture distance).
 - **Hinge:** `hinge.snapMode` + `hinge.steps` / `snapping.angleSnap`. `ScaleAndRotate`: `snapping.angleSnap` spacing only. `Rotate`: per-axis `rotate.x.angleSnap` etc.
 - `SnapMode`: `None = 0`, `Steps = 1` (reads `steps`), `Incremental = 2` (default; reads `slide.snap` / `snapping.angleSnap` as spacing), `Ends = 3` (free travel; let go within that distance of an end and it pulls shut/open), `StartOnly = 4` / `EndOnly = 5` (the same, but only the start, `slide.min` / `hinge.startAngle`, or only the end pulls).
@@ -305,7 +324,7 @@ Engage thresholds are dead zones before the object starts following:
 - `engage.mode` (Slide/Hinge only): `FromStart = 0`, `FromEnd = 1`, `Always = 2` (default; with snapping also holds at each stop). A drawer that sticks shut but slides freely once open: `slide.engageThreshold = 0.05`, `engage.mode = 0`.
 - `engage.elastic` + `engage.stiffness` (0…1): stretch toward the pointer inside the dead zone instead of standing still; releasing before the threshold returns the object. Stiffness `1` = same as off.
 
-> `SnapMode`, `EngageMode` and `SnapGridSpace` are **not exported** from the `@needle-tools/engine` root at the time of writing — assign the numeric values shown above (or set them in Unity).
+`SnapMode`, `EngageMode` and `SnapGridSpace` are exported from `@needle-tools/engine` (`drag.slide.snapMode = SnapMode.Steps`). Early 6.0 alphas lacked them; fall back to the numbers above if the import fails.
 
 ## Return on release
 
@@ -332,7 +351,8 @@ In `Slide`/`HingeRotate`, `grab.points` only restrict where the object can be ta
 
 ## Rotating and scaling while moving
 
-- `rotation: DragRotationMode` — `Locked = 0`, `YawOnly = 1` (upright, turnable — usually what you want), `Free = 2`. Applies to screen and XR. Single-pointer screen drags never rotate; rotation comes from two-finger twist, XR wrist, edge grabs, or drop-target previews.
+- `rotation: DragRotationMode` — `Locked = 0`, `YawOnly = 1` (upright, turnable — usually what you want), `Free = 2`. Applies to screen and XR. Pointer movement alone never rotates; rotation comes from the **mouse wheel**, two-finger twist, XR wrist, edge grabs, or drop-target previews.
+- **Mouse wheel:** while a mouse carries an object by its middle in a moving mode and `rotation` isn't `Locked`, the wheel turns it (15° per notch, or one `snapping.angleSnap` detent per notch with `YawOnly`). The axis is the plane's normal in plane modes and the object's own up in the other moving modes. Page scrolling is blocked meanwhile. With `surface.alignToNormal` the wheel turns the object about the surface normal, keeping it aligned.
 - `allowScaling` — two-pointer pinch / two-hand scaling, bounded by `scaling.min`/`scaling.max`.
 - `surface.alignToNormal` (`SnapToSurfaces`) is independent of `rotation`.
 - `dragOffset` — visual stand-off along the plane/surface normal while dragging (lifts the object slightly); eases away on release.
@@ -403,9 +423,26 @@ drag.allowDrop.addEventListener(e => {
 
 All args carry `target`, `object`, `mode` (the mode actually running — an XR hold can differ from `dragMode`), `pointerCount`, `isXR`, `startPosition`/`startQuaternion`/`startScale`, `value`, `normalizedValue`. Vectors are the component's **own buffers** — copy what you keep. Use `e.object` in `dragEnded`; `draggedObject` is already `null` there.
 
-`drag.currentState` (`null` when not dragging) is the live `DragState`: the drop fields above, `collisionBlocked`/`collisionBlocker`, `surfaceData`, and the **pointer** for overlays: `point`, `plane`, `origin`, `axis`, `grabPoint`, `aimPosition`, `gesture`, `ray`. Read it, don't store it. A custom drop/swap indicator needs nothing else. `getModeOrigin(out)` / `getModeAxis(out)` give origin/axis without a drag (to draw a control's range at rest).
+`drag.currentState` (`null` when not dragging) is the live `DragState`: the drop fields above, `collisionBlocked`/`collisionBlocker`/`collisionBlockers`, `surfaceData`, `overhang`, and the **pointer** for overlays. `overhang` is the outline of a pose `surface.preventOverhang` refuses, or of a wrong-orientation face in the Floor/Walls/Ceiling variants. It is `null` while the object is where the pointer puts it, and while a `dropTarget` would catch it. The pointer fields are `point`, `plane`, `origin`, `axis`, `grabPoint`, `aimPosition`, `gesture`, `ray`. Read it, don't store it. A custom drop/swap indicator needs nothing else. `getModeOrigin(out)` / `getModeAxis(out)` give origin/axis without a drag (to draw a control's range at rest).
 
 Statics: `DragControls.getDragging(context)` — the drags running in one `<needle-engine>` (several in XR or multi-touch).
+
+## Visual feedback
+
+The built-in handle icons, rim highlight and outlines are configured globally, for every DragControls, through `DragControls.VisualSettings` (a `DragVisualSettings`; not per component, not in the Unity inspector):
+
+```ts
+import { DragControls, HandleDisplay, OverhangDisplay } from "@needle-tools/engine";
+const v = DragControls.VisualSettings;
+v.enabled = true;                         // false hides icons, rim and outlines and restores the cursor
+v.showIcon = HandleDisplay.Always;        // Auto (every input except a mouse) | Always | Never
+v.useCursor = HandleDisplay.Auto;         // show the gesture as the mouse cursor
+v.showOverhang = OverhangDisplay.Bounds;  // Never | Footprint | Bounds: outline of a refused surface pose
+v.showGhost = true;                       // transparent copy where the refused pose would be (ghostColor, ghostOpacity 0.25)
+v.showBlocker = true;                     // glow on what checkForCollider is held back by…
+v.blockerDelay = 0.2;                     // …after this many seconds, so brushing past shows nothing
+```
+Also: `showRim`, `showLimitArea` (`LimitAreaDisplay`), `showDrop` / `showSwap` / `showAutoRotate`, `showBlockerLabel`, `showWhileDragging`, colours (`color`, `turnColor`, `resizeColor`, `limitAreaColor`, `blockerColor`, `ghostColor`), `iconSize`, and replacement textures (`moveIcon`, `slideIcon`, `turnIcon`, `resizeIcon`, `dropIcon`, `swapIcon`, `autoRotateIcon`, `forbiddenIcon`). No blocker glow or overhang ghost shows while a `DragTarget` takes the object.
 
 ## Custom constraints and modes
 
@@ -452,11 +489,17 @@ board.objectDropped.addEventListener(e => console.log("square", e.slot));
 Settings live in groups, like `DragControls`: `grid`, `area`, `stack`, `snapping`, `swap`, `holding`, `fly`, `engage` and `filter`. `mode`, `slots` and the events stay on the component.
 
 Key settings:
-- **`snapping`, offering:** `distance` (world units, default 0.2), `whenPointedAt` (default `true`; offer what the pointer aims at, at any distance; empty slot transforms and grid cells get a hit disc of radius `distance`, an Area its region box), `onRelease` (don't pull in live; snap on release), `checkForCollider` (boolean — landing space must be empty).
+- **`snapping`, offering:** `distance` (world units, default 0.2), `whenPointedAt` (default `true`; offer what the pointer aims at, at any distance; empty slot transforms and grid cells get a hit disc of radius `distance`, an Area its region box), `reachableThroughObjects` (with `whenPointedAt`: nothing in front hides this target, a wall or other objects included), `onRelease` (don't pull in live; snap on release), `checkForCollider` (boolean — landing space must be empty).
 - **`snapping`, orientation:** `rotation` (default `true`), `rotationSteps` + `rotationAxis` (symmetric objects fitting several ways), `autoRotate` / `autoRotateInterval` (cycle orientations while hovering; a timer ring with a rotate icon replaces the drop icon at the pointer meanwhile, `DragControls.VisualSettings.showAutoRotate`, `.autoRotateIcon`).
 - **Full slots:** `stack.count`, `swap.onFullSlot` (default `true` — dropping on an occupied slot swaps), `swap.hover` / `swap.hoverDistance` (preview stand-off along `direction`). While a drag is over a target that would take the object, a drop icon shows at the pointer (`DragControls.VisualSettings.showDrop`, `.dropIcon`). While it hovers a slot that would swap, a swap icon shows over the occupant (`.showSwap`, `.swapIcon`).
-- **`holding`:** `parentOnDrop` (default `true`; + `adoptChildren`, default `true`, claims pre-placed children at start), `occupants` (default `true`, kinematic while in a slot), `areaOccupants` (Area, default `false`), `dropScale` (uniform world scale while held).
-- **`area`:** `region`, `fit` (`DragTargetAreaFit.None` / `AutoFitKeepRotation` / `AutoFit`), `dropPoint` (`DragTargetAreaDropPoint.None` / `Surface` / `Interior` / `ThroughTop` / `OnTop`), `capacity`.
+- **`holding`:** `parentOnDrop` (default `true`; + `adoptChildren`, default `true`, claims pre-placed children at start), `occupants` (default `true`, kinematic while in a slot), `areaOccupants` (Area, default `false`).
+- **`holding`, size while held:** `scaleFit: DragTargetScaleFit`:
+  - `DropScale` (default) gives every object the uniform world scale `dropScale`. It does nothing while `dropScale` is `0`, which is also the default.
+  - `ShrinkToFit` scales objects larger than `maxSize` down uniformly until they fit. `maxSize` is a `Vector3` in world units along the slot's own axes, or the region's in Area mode; default `(1, 1, 1)`, and `0` on an axis means no limit there. Smaller objects keep their size.
+  - `None` leaves the scale alone.
+
+  The original scale comes back when the object leaves (dragged out, swapped, `releaseObject`). This works in slot modes and in Area; with `area.fit`, the fit places the shrunk object.
+- **`area`:** `region`, `fit` (`DragTargetAreaFit.None` / `AutoFitKeepRotation` / `AutoFit`), `dropPoint` (`DragTargetAreaDropPoint.None` / `Surface` / `Interior` / `ThroughTop` / `OnTop`), `capacity`. Objects are placed and caught by their **bounds**, not their pivot. Without `area.fit`, a `Surface` / `OnTop` drop rests the object against the face instead of sinking its pivot into it. An object also counts as inside when its pivot is over a face of the region and its bounds reach that face, so a thin slab region on a tabletop catches an object standing on it.
 - **`direction`:** `DragTargetAxis`, signed (`PosX`/`NegX`/`PosY`/`NegY`/`PosZ`/`NegZ`, default `PosY`); the slot-local side objects enter, leave, are pulled out by and stand off to. Shared by `fly`, `engage` and `swap.hover`.
 - **`fly` and `engage`, in/out:** `fly.height` (distance, `0` = no flight; the flight time follows the height); `engage.threshold` (+ `engage.elastic`, `engage.stiffness`) — pull-out distance before an object comes free (a sword from a stone).
 - **`filter`:** `objects` (descendants count), `mask` (layers), `tags` (any of), `blockUnallowed`. All filters combine with AND.
@@ -470,6 +513,9 @@ Key settings:
 - `holding.adoptChildren` needs `holding.parentOnDrop`; children with in-place modes (drawers, lids) are skipped.
 - `engage.elastic`/`engage.stiffness` need `engage.threshold` > 0. `direction` serves `fly`, `engage` and `swap.hover`, and sets the engage side with `fly.height` at `0`.
 - `filter.blockUnallowed = false` lets refused objects be aimed through this target (a carpet spot on the floor that must not block furniture).
+- `holding.dropScale` needs `holding.scaleFit = DropScale` (the default); `holding.maxSize` needs `ShrinkToFit`.
+- `holding.parentOnDrop` on a transform with **non-uniform** world scale (an Area box shaped by its scale) parents objects to an auto-created child that cancels the scale, so turned objects aren't sheared. Find a held object's target with `target.occupants` / `getOccupant(slot)`, not `obj.parent === target.gameObject`.
+- Objects held by a target can't be turned or resized by hand (see [Combining settings](#combining-settings)).
 - Drag Targets only receive objects whose DragControls uses a moving mode and `dragTargets` ≠ `Disallow` (the default).
 
 Events (`EventList<…>`): `targetEntered`, `targetExited`, `objectDropped`, `objectRemoved` (`e.reason`: `DragTargetRemoveReason.DraggedOut` / `Swapped` / `Released` / `Destroyed`), `allowedObjectDragStarted` / `allowedObjectDragEnded` (light up valid targets as soon as a piece is picked up), `allowTarget` (veto once per drag: `e.disallow()`), `beforeDrop` (final veto with the resolved `e.position`/`e.quaternion`/`e.snapPoint`/`e.swapWith`). Several objects can be dragged over one target at once; every event names its `e.object`.
@@ -497,6 +543,7 @@ Still honoured when the replacement is unset, so old scenes keep working. Use th
 - `customPivot` is read once at drag start, position only, in the parent's space.
 - `valueChanged` only reports in-place modes; moving modes report through `dragUpdated`.
 - Event args and `currentState` are live buffers reused every frame — copy before storing.
-- `surface.normalFilter` is code-only (not in the Unity inspector).
+- `surface.normalFilter` is code-only (not in the Unity inspector). For floor-, wall- or ceiling-only placement, use `SnapToSurfacesFloor` / `Walls` / `Ceiling` instead.
+- A hinge or knob's `currentValue` can change between drags without a `valueChanged` event (a joint or script turned it). Poll the value if you need it then.
 - Don't build your own drag, rotate or resize handles out of pointer events and a `Raycaster` before trying the modes and recipes above. Handles that drive another object (`customTransform`), pivots (`customPivot`), per-axis resize (`scaling.mask`) and child controls inside a draggable parent cover most furniture and editor-style interactions.
 - Read yaw from the quaternion, not `rotation.y`. Once an object's quaternion has been written (by a drag, for example), its Euler angles can come back as `(π, 0, π)` instead of `(0, π, 0)`, and adding to `rotation.y` then turns it the wrong way. Use `obj.rotateY(delta)` or premultiply a Y-axis quaternion.
