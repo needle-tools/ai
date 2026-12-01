@@ -70,14 +70,14 @@ In code, set these explicitly instead of relying on defaults.
 | `HitNormal` | moving | Along the initial hit normal. |
 | `SnapToSurfaces` | moving | Places on scene surfaces; filter with `surface.mask` / `surface.objects`. |
 | `SnapToSurfacesFloor` / `SnapToSurfacesWalls` / `SnapToSurfacesCeiling` | moving | `SnapToSurfaces` restricted to faces of that orientation (world up / horizontal normal / world down) within `surface.orientationTolerance` (degrees, default 30, clamped 0–45). Pointing at a wrong face holds the object where it last had a surface, and outlines the object on the refused face. Everything else behaves as `SnapToSurfaces`. |
-| `Slide` | in-place | Along `axis` between `slide.min`/`slide.max`. Drawers, sliders, levers. |
-| `HingeRotate` | in-place | Around `axis` at `customPivot`, `hinge.startAngle` + `hinge.rangeAngle`. Doors, lids, valves. |
+| `Slide` | in-place | Along `slide.axis` between `slide.min`/`slide.max`. Drawers, sliders, levers. |
+| `HingeRotate` | in-place | Around `hinge.axis` at `customPivot`, `hinge.startAngle` + `hinge.rangeAngle`. Doors, lids, valves. |
 | `Rotate` | in-place | Several axes at once via `rotate.x`/`rotate.y`/`rotate.z`. Joysticks, trackballs, gimbals. |
 | `Scale` | in-place | Resize along `scaling.mask`. Handles, resizable furniture. |
-| `ScaleAndRotate` | in-place | Turns about `axis` (bearing) and resizes by distance from it. Knobs that grow. |
+| `ScaleAndRotate` | in-place | Turns about `hinge.axis` (bearing) and resizes by distance from it. Knobs that grow. |
 | `None` | — | Not draggable; every other setting is inactive. |
 
-`axis` (`DragAxis.X/Y/Z`) is always in the **parent's** local space, so a drawer in a rotated cabinet needs no special handling. Ranges are measured from the **rest pose** (the authored transform captured before the first drag), not from where the current drag started.
+`slide.axis` and `hinge.axis` (`DragAxis.X/Y/Z`) are always in the **parent's** local space, so a drawer in a rotated cabinet needs no special handling. Ranges are measured from the **rest pose** (the authored transform captured before the first drag), not from where the current drag started.
 
 ## Which settings apply to which mode
 
@@ -99,15 +99,14 @@ Each mode reads only its own settings; the rest are silently ignored. This mirro
 | `xrHold` | ✓ | ✓ | not `Attached` | | | | | |
 | `xrDistanceDragFactor` | ✓ | ✓ | ✓ | | | | | |
 | `attachedDepthRaycast` | | `surface.settle` off | `Attached` only | | | | | |
-| `axis` | | | | ✓ | ✓ | | | ✓ |
 | `customPivot` | | | | | ✓ | ✓ | ✓ | ✓ |
-| `slide.*` (`min`, `max`, `snapMode`, `snap`, `steps`, `engageThreshold`) | | | | ✓ | | | | |
-| `hinge.startAngle`, `hinge.rangeAngle`, `hinge.normalizedRangeAngle`, `engage.angleThreshold` | | | | | ✓ | | | ✓ |
+| `slide.*` (`axis`, `min`, `max`, `snapMode`, `snap`, `steps`, `engageThreshold`) | | | | ✓ | | | | |
+| `hinge.axis`, `hinge.startAngle`, `hinge.rangeAngle`, `hinge.normalizedRangeAngle`, `engage.angleThreshold` | | | | | ✓ | | | ✓ |
 | `hinge.steps`, `hinge.snapMode`, `hinge.input` | | | | | ✓ | | | |
 | `engage.mode` | | | | ✓ | ✓ | | | |
 | `rotate.x/y/z` | | | | | | ✓ | | |
 | `scaling.mask`, `scaling.min/max`, `engage.scaleThreshold` | pinch / rim resize | pinch / rim resize | pinch / rim resize | | | | ✓ | ✓ |
-| `applyAngularVelocityOnRelease` | | | | | | ✓ | | |
+| `rotate.applyAngularVelocityOnRelease` | | | | | | ✓ | | |
 | `valueChanged`, `valueChangedNormalized` | | | | ✓ | ✓ | first axis | factor | angle |
 
 ## Combining settings
@@ -125,7 +124,7 @@ Each mode reads only its own settings; the rest are silently ignored. This mirro
 - `snapping.gridSpace` → `snapping.gridResolution > 0`.
 - `returning.delay` / `returning.duration` / `returning.curve` → `returning.mode` ≠ `None`. `returning.curve` is unused while `returning.duration = 0`.
 - `snapping.points` → `dragTargets` ≠ `Disallow` and a `DragTarget` in the scene.
-- `applyAngularVelocityOnRelease` → a `Rigidbody` on the object (Unity: "Add Rotation Physics Component").
+- `rotate.applyAngularVelocityOnRelease` → a `Rigidbody` on the object (Unity: "Add Rotation Physics Component").
 
 **No effect / mode limits:**
 - `GrabPoint.Pivot` has no effect in `Slide`/`HingeRotate` (the object is never re-hung on the pointer); use `Custom` there to restrict where it can be grabbed.
@@ -169,7 +168,7 @@ chair.allowScaling = false;          // code default would allow pinch scaling
 // Drawer: 0.4 units out along parent X
 const drawer = drawerObj.addComponent(DragControls);
 drawer.dragMode = DragMode.Slide;
-drawer.axis = DragAxis.X;
+drawer.slide.axis = DragAxis.X;
 drawer.slide.min = 0;                // closed = authored position
 drawer.slide.max = 0.4;              // may be negative for the other direction
 
@@ -177,7 +176,7 @@ drawer.slide.max = 0.4;              // may be negative for the other direction
 const door = doorObj.addComponent(DragControls);
 door.dragMode = DragMode.HingeRotate;
 door.customPivot = hingeEmpty;       // only its position is read, once per drag
-door.axis = DragAxis.Y;
+door.hinge.axis = DragAxis.Y;
 door.hinge.startAngle = 0;           // degrees from the authored pose
 door.hinge.rangeAngle = 90;          // signed; ≥360 = free spin
 
@@ -224,7 +223,7 @@ cab.allowScaling = false;
 for (const drawerObj of drawers) {             // children of `cabinet`, origin on the front face
   const d = drawerObj.addComponent(DragControls);
   d.dragMode = DragMode.Slide;
-  d.axis = DragAxis.Z;                          // parent (cabinet) space, so it follows the cabinet's yaw
+  d.slide.axis = DragAxis.Z;                          // parent (cabinet) space, so it follows the cabinet's yaw
   d.slide.min = 0; d.slide.max = 0.38;
 }
 ```
@@ -387,7 +386,7 @@ Call `invalidateBounds()` after swapping geometry.
   `None = 0` · `DestinationOnly = 1` (overlap allowed while dragging, resolved on release) · `PathAndDestination = 2` (path and pose clear, slides along obstacles) · `DestinationOnlyStrict = 3` (every pose clear, path not checked) · `PathAndDestinationStrict = 4` (no reacquiring past obstacles). `drag.currentState?.collisionBlocked` / `collisionBlocker` report a live block.
 - `ignorePhysicsWhileDragging` — disables the object's colliders and makes its bodies kinematic for the drag, so carrying a crate through a stack doesn't scatter it.
 - `attachedDepthRaycast` — screen pointer, `Attached` or `SnapToSurfaces` with `surface.settle` off: pull the object toward the camera instead of into geometry. In `SnapToSurfaces` only while no allowed surface is under the pointer.
-- `applyAngularVelocityOnRelease` (default `true`) — a `Rotate` flick spins a `Rigidbody` on release. Freeze the body's position and the rotation axes the drag leaves disabled, or physics drifts the pose.
+- `rotate.applyAngularVelocityOnRelease` (default `true`) — a `Rotate` flick spins a `Rigidbody` on release. Freeze the body's position and the rotation axes the drag leaves disabled, or physics drifts the pose.
 - `HingeJoint` honours `useLimits` / `limits` (degrees from the authored pose). In Unity, "Add Hinge Physics Component" on a `HingeRotate` DragControls sets up the body, a kinematic frame and the joint limits from the hinge range (unlimited beyond ±180°, where the drag keeps the range itself).
 
 ## XR
