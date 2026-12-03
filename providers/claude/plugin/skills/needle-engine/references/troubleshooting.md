@@ -1,5 +1,7 @@
 # Needle Engine — Troubleshooting
 
+**Unity scenes and samples:** Follow [Working with Unity](working-with-unity.md) first. Check the scene's npmdef dependencies and the Unity-managed web installation before applying the component-code checks below.
+
 ## Component Not Instantiated from GLB
 
 **Symptom:** Component exists in Unity/Blender scene but `getComponent(MyComponent)` returns null at runtime.
